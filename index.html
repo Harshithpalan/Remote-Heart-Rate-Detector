@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Remote Heart Rate Detector</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            color: #fff;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            padding: 30px 0;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 20px;
+            margin-bottom: 30px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        header h1 {
+            font-size: 2.5rem;
+            background: linear-gradient(90deg, #e94560, #ff6b6b, #e94560);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 10px;
+        }
+
+        header p {
+            color: #aaa;
+            font-size: 1.1rem;
+        }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+
+        @media (max-width: 900px) {
+            .dashboard {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+            padding: 25px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 20px 40px rgba(233, 69, 96, 0.2);
+        }
+
+        .card h2 {
+            color: #e94560;
+            margin-bottom: 20px;
+            font-size: 1.3rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card h2::before {
+            content: '';
+            width: 4px;
+            height: 20px;
+            background: #e94560;
+            border-radius: 2px;
+        }
+
+        .video-container {
+            position: relative;
+            border-radius: 15px;
+            overflow: hidden;
+            background: #000;
+            aspect-ratio: 4/3;
+        }
+
+        #webcam {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        #canvas {
+            display: none;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border-radius: 25px;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ff4757;
+            animation: pulse 1.5s infinite;
+        }
+
+        .status-dot.active {
+            background: #2ed573;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .roi-indicator {
+            position: absolute;
+            border: 2px dashed rgba(233, 69, 96, 0.8);
+            border-radius: 8px;
+            pointer-events: none;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            flex: 1;
+            min-width: 120px;
+            padding: 12px 25px;
+            border: none;
+            border-radius: 25px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #e94560, #ff6b6b);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: scale(1.05);
+            box-shadow: 0 10px 30px rgba(233, 69, 96, 0.4);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .bpm-display {
+            text-align: center;
+            padding: 30px;
+        }
+
+        .bpm-value {
+            font-size: 5rem;
+            font-weight: 700;
+            color: #e94560;
+            line-height: 1;
+            text-shadow: 0 0 30px rgba(233, 69, 96, 0.5);
+        }
+
+        .bpm-label {
+            font-size: 1.2rem;
+            color: #aaa;
+            margin-top: 10px;
+        }
+
+        .bpm-status {
+            margin-top: 15px;
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            display: inline-block;
+        }
+
+        .status-normal {
+            background: rgba(46, 213, 115, 0.2);
+            color: #2ed573;
+        }
+
+        .status-low {
+            background: rgba(255, 165, 0, 0.2);
+            color: #ffa500;
+        }
+
+        .status-high {
+            background: rgba(255, 71, 87, 0.2);
+            color: #ff4757;
+        }
+
+        .chart-container {
+            height: 200px;
+            margin-top: 15px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+        }
+
+        .stat-item {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 20px;
+            border-radius: 15px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .stat-label {
+            font-size: 0.85rem;
+            color: #aaa;
+            margin-top: 5px;
+        }
+
+        .signal-quality {
+            margin-top: 20px;
+        }
+
+        .quality-bar {
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+
+        .quality-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff4757, #ffa500, #2ed573);
+            width: 0%;
+            transition: width 0.3s;
+            border-radius: 4px;
+        }
+
+        .quality-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: #aaa;
+            margin-top: 5px;
+        }
+
+        .instructions {
+            margin-top: 20px;
+            padding: 20px;
+            background: rgba(233, 69, 96, 0.1);
+            border-radius: 15px;
+            border-left: 4px solid #e94560;
+        }
+
+        .instructions h3 {
+            color: #e94560;
+            margin-bottom: 15px;
+            font-size: 1rem;
+        }
+
+        .instructions ul {
+            list-style: none;
+        }
+
+        .instructions li {
+            padding: 8px 0;
+            padding-left: 25px;
+            position: relative;
+            color: #ccc;
+            font-size: 0.9rem;
+        }
+
+        .instructions li::before {
+            content: '>';
+            position: absolute;
+            left: 0;
+            color: #e94560;
+            font-weight: bold;
+        }
+
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 15px;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top-color: #e94560;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            margin-top: 15px;
+            color: #aaa;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>❤️ Remote Heart Rate Detector</h1>
+            <p>Measure your pulse using webcam and Remote Photoplethysmography (rPPG)</p>
+        </header>
+
+        <div class="dashboard">
+            <div class="card">
+                <h2>Webcam Feed</h2>
+                <div class="video-container">
+                    <video id="webcam" autoplay playsinline></video>
+                    <canvas id="canvas"></canvas>
+                    <div class="overlay">
+                        <div class="status-dot" id="statusDot"></div>
+                        <span id="statusText">Camera Off</span>
+                    </div>
+                    <div class="roi-indicator" id="roiIndicator"></div>
+                    <div class="loading-overlay hidden" id="loadingOverlay">
+                        <div class="spinner"></div>
+                        <div class="loading-text">Initializing camera...</div>
+                    </div>
+                </div>
+                <div class="controls">
+                    <button class="btn-primary" id="startBtn">
+                        <span>▶</span> Start Detection
+                    </button>
+                    <button class="btn-secondary" id="stopBtn" disabled>
+                        <span>⏹</span> Stop
+                    </button>
+                    <button class="btn-secondary" id="captureBtn" disabled>
+                        <span>📸</span> Capture
+                    </button>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Heart Rate Monitor</h2>
+                <div class="bpm-display">
+                    <div class="bpm-value" id="bpmValue">--</div>
+                    <div class="bpm-label">Beats Per Minute</div>
+                    <div class="bpm-status status-normal hidden" id="bpmStatus">Normal</div>
+                </div>
+                <div class="chart-container">
+                    <canvas id="bpmChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="dashboard">
+            <div class="card">
+                <h2>Health Statistics</h2>
+                <div class="stats-grid">
+                    <div class="stat-item">
+                        <div class="stat-value" id="avgBpm">--</div>
+                        <div class="stat-label">Average BPM</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="minBpm">--</div>
+                        <div class="stat-label">Min BPM</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="maxBpm">--</div>
+                        <div class="stat-label">Max BPM</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="duration">00:00</div>
+                        <div class="stat-label">Duration</div>
+                    </div>
+                </div>
+                <div class="signal-quality">
+                    <h3 style="color: #e94560; margin-bottom: 10px;">Signal Quality</h3>
+                    <div class="quality-bar">
+                        <div class="quality-fill" id="qualityFill"></div>
+                    </div>
+                    <div class="quality-label">
+                        <span>Poor</span>
+                        <span>Excellent</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Recording History</h2>
+                <div id="historyList" style="max-height: 300px; overflow-y: auto;">
+                    <p style="color: #666; text-align: center; padding: 40px 0;">No recordings yet. Start a session to begin tracking.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 30px;">
+            <h2>Instructions</h2>
+            <div class="instructions">
+                <h3>How to Measure Your Heart Rate</h3>
+                <ul>
+                    <li>Position your face in the center of the frame, about 30-50cm from the camera</li>
+                    <li>Ensure good, even lighting on your face (avoid backlighting)</li>
+                    <li>Stay as still as possible during measurement</li>
+                    <li>Avoid sudden movements or talking</li>
+                    <li>Wait 10-15 seconds for accurate readings</li>
+                    <li>The system works best with a plain background</li>
+                </ul>
+            </div>
+        </div>
+
+        <footer>
+            <p>Remote Heart Rate Detector using rPPG Technology | For educational purposes only</p>
+        </footer>
+    </div>
+
+    <script>
+        class HeartRateDetector {
+            constructor() {
+                this.video = document.getElementById('webcam');
+                this.canvas = document.getElementById('canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.isRunning = false;
+                this.bpmHistory = [];
+                this.bpmValues = [];
+                this.startTime = null;
+                this.chart = null;
+                this.animationFrame = null;
+                this.signalBuffer = [];
+                this.lastPeakTime = 0;
+                this.heartRate = 0;
+                this.frameCount = 0;
+                this.processingInterval = 30;
+
+                this.initChart();
+                this.initEventListeners();
+            }
+
+            initChart() {
+                const ctx = document.getElementById('bpmChart').getContext('2d');
+                this.chart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: [],
+                        datasets: [{
+                            label: 'BPM',
+                            data: [],
+                            borderColor: '#e94560',
+                            backgroundColor: 'rgba(233, 69, 96, 0.1)',
+                            borderWidth: 2,
+                            fill: true,
+                            tension: 0.4,
+                            pointRadius: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false }
+                        },
+                        scales: {
+                            x: {
+                                display: true,
+                                grid: { color: 'rgba(255,255,255,0.05)' },
+                                ticks: { color: '#666', maxTicksLimit: 10 }
+                            },
+                            y: {
+                                display: true,
+                                min: 40,
+                                max: 180,
+                                grid: { color: 'rgba(255,255,255,0.05)' },
+                                ticks: { color: '#666' }
+                            }
+                        },
+                        animation: { duration: 0 }
+                    }
+                });
+            }
+
+            initEventListeners() {
+                document.getElementById('startBtn').addEventListener('click', () => this.start());
+                document.getElementById('stopBtn').addEventListener('click', () => this.stop());
+                document.getElementById('captureBtn').addEventListener('click', () => this.capture());
+            }
+
+            async start() {
+                try {
+                    document.getElementById('loadingOverlay').classList.remove('hidden');
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: {
+                            facingMode: 'user',
+                            width: { ideal: 640 },
+                            height: { ideal: 480 }
+                        }
+                    });
+
+                    this.video.srcObject = stream;
+                    await this.video.play();
+
+                    this.canvas.width = this.video.videoWidth;
+                    this.canvas.height = this.video.videoHeight;
+
+                    this.isRunning = true;
+                    this.startTime = Date.now();
+                    this.bpmHistory = [];
+                    this.bpmValues = [];
+                    this.signalBuffer = [];
+
+                    document.getElementById('statusDot').classList.add('active');
+                    document.getElementById('statusText').textContent = 'Detecting...';
+                    document.getElementById('startBtn').disabled = true;
+                    document.getElementById('stopBtn').disabled = false;
+                    document.getElementById('captureBtn').disabled = false;
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+
+                    this.updateROI();
+                    this.processVideo();
+                } catch (error) {
+                    console.error('Camera error:', error);
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                    alert('Unable to access camera. Please ensure camera permissions are granted.');
+                }
+            }
+
+            stop() {
+                this.isRunning = false;
+                if (this.video.srcObject) {
+                    this.video.srcObject.getTracks().forEach(track => track.stop());
+                }
+                if (this.animationFrame) {
+                    cancelAnimationFrame(this.animationFrame);
+                }
+
+                document.getElementById('statusDot').classList.remove('active');
+                document.getElementById('statusText').textContent = 'Camera Off';
+                document.getElementById('startBtn').disabled = false;
+                document.getElementById('stopBtn').disabled = true;
+                document.getElementById('captureBtn').disabled = true;
+
+                this.saveRecording();
+            }
+
+            capture() {
+                const link = document.createElement('a');
+                link.download = `heart_rate_capture_${Date.now()}.png`;
+                link.href = this.video.srcObject ? this.canvas.toDataURL() : '';
+                link.click();
+            }
+
+            updateROI() {
+                const video = document.getElementById('webcam');
+                const container = video.parentElement;
+                const indicator = document.getElementById('roiIndicator');
+
+                const videoRect = video.getBoundingClientRect();
+                const containerRect = container.getBoundingClientRect();
+
+                const roiWidth = videoRect.width * 0.3;
+                const roiHeight = videoRect.height * 0.25;
+                const roiX = (videoRect.width - roiWidth) / 2;
+                const roiY = videoRect.height * 0.25;
+
+                indicator.style.width = roiWidth + 'px';
+                indicator.style.height = roiHeight + 'px';
+                indicator.style.left = roiX + 'px';
+                indicator.style.top = roiY + 'px';
+            }
+
+            processVideo() {
+                if (!this.isRunning) return;
+
+                this.ctx.drawImage(this.video, 0, 0);
+
+                const imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+                const data = imageData.data;
+
+                const centerX = Math.floor(this.canvas.width / 2);
+                const centerY = Math.floor(this.canvas.height * 0.4);
+                const roiSize = 50;
+
+                let totalRed = 0;
+                let totalGreen = 0;
+                let totalBlue = 0;
+                let pixelCount = 0;
+
+                for (let y = centerY - roiSize; y < centerY + roiSize; y++) {
+                    for (let x = centerX - roiSize; x < centerX + roiSize; x++) {
+                        const idx = (y * this.canvas.width + x) * 4;
+                        totalRed += data[idx];
+                        totalGreen += data[idx + 1];
+                        totalBlue += data[idx + 2];
+                        pixelCount++;
+                    }
+                }
+
+                const avgRed = totalRed / pixelCount;
+                const avgGreen = totalGreen / pixelCount;
+                const avgBlue = totalBlue / pixelCount;
+
+                const signal = avgGreen - (avgRed + avgBlue) / 2;
+                this.signalBuffer.push({
+                    value: signal,
+                    time: Date.now()
+                });
+
+                if (this.signalBuffer.length > 300) {
+                    this.signalBuffer.shift();
+                }
+
+                this.frameCount++;
+                if (this.frameCount % this.processingInterval === 0) {
+                    this.calculateHeartRate();
+                }
+
+                this.updateDisplay();
+
+                this.animationFrame = requestAnimationFrame(() => this.processVideo());
+            }
+
+            calculateHeartRate() {
+                if (this.signalBuffer.length < 60) return;
+
+                const values = this.signalBuffer.map(s => s.value);
+                const mean = values.reduce((a, b) => a + b, 0) / values.length;
+                const normalized = values.map(v => v - mean);
+
+                const minPeakDistance = 250;
+                const threshold = this.calculateThreshold(normalized);
+                const peaks = [];
+
+                for (let i = 1; i < normalized.length - 1; i++) {
+                    if (normalized[i] > threshold &&
+                        normalized[i] > normalized[i - 1] &&
+                        normalized[i] > normalized[i + 1]) {
+                        if (peaks.length === 0 ||
+                            (this.signalBuffer[i].time - peaks[peaks.length - 1]) > minPeakDistance) {
+                            peaks.push(this.signalBuffer[i].time);
+                        }
+                    }
+                }
+
+                if (peaks.length >= 2) {
+                    const intervals = [];
+                    for (let i = 1; i < peaks.length; i++) {
+                        intervals.push(peaks[i] - peaks[i - 1]);
+                    }
+
+                    const avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+                    const bpm = Math.round(60000 / avgInterval);
+
+                    if (bpm >= 40 && bpm <= 180) {
+                        this.heartRate = bpm;
+                        this.bpmValues.push(bpm);
+
+                        if (this.bpmValues.length > 100) {
+                            this.bpmValues.shift();
+                        }
+
+                        this.updateChart();
+                        this.updateStats();
+                    }
+                }
+
+                this.updateSignalQuality();
+            }
+
+            calculateThreshold(data) {
+                const sorted = [...data].sort((a, b) => a - b);
+                const q75 = sorted[Math.floor(sorted.length * 0.75)];
+                return q75 * 0.6;
+            }
+
+            updateChart() {
+                const label = Math.floor((Date.now() - this.startTime) / 1000) + 's';
+
+                if (this.chart.data.labels.length > 50) {
+                    this.chart.data.labels.shift();
+                    this.chart.data.datasets[0].data.shift();
+                }
+
+                this.chart.data.labels.push(label);
+                this.chart.data.datasets[0].data.push(this.heartRate);
+                this.chart.update();
+            }
+
+            updateStats() {
+                if (this.bpmValues.length === 0) return;
+
+                const avg = Math.round(this.bpmValues.reduce((a, b) => a + b, 0) / this.bpmValues.length);
+                const min = Math.min(...this.bpmValues);
+                const max = Math.max(...this.bpmValues);
+
+                document.getElementById('avgBpm').textContent = avg;
+                document.getElementById('minBpm').textContent = min;
+                document.getElementById('maxBpm').textContent = max;
+
+                const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
+                const minutes = Math.floor(elapsed / 60).toString().padStart(2, '0');
+                const seconds = (elapsed % 60).toString().padStart(2, '0');
+                document.getElementById('duration').textContent = `${minutes}:${seconds}`;
+            }
+
+            updateSignalQuality() {
+                const quality = Math.min(100, Math.max(0, this.bpmValues.length * 2));
+                document.getElementById('qualityFill').style.width = quality + '%';
+            }
+
+            updateDisplay() {
+                document.getElementById('bpmValue').textContent = this.heartRate || '--';
+
+                const statusEl = document.getElementById('bpmStatus');
+                if (this.heartRate > 0) {
+                    statusEl.classList.remove('hidden');
+                    if (this.heartRate >= 60 && this.heartRate <= 100) {
+                        statusEl.textContent = 'Normal';
+                        statusEl.className = 'bpm-status status-normal';
+                    } else if (this.heartRate < 60) {
+                        statusEl.textContent = 'Low';
+                        statusEl.className = 'bpm-status status-low';
+                    } else {
+                        statusEl.textContent = 'High';
+                        statusEl.className = 'bpm-status status-high';
+                    }
+                } else {
+                    statusEl.classList.add('hidden');
+                }
+            }
+
+            saveRecording() {
+                if (this.bpmValues.length === 0) return;
+
+                const recording = {
+                    date: new Date().toLocaleString(),
+                    avgBpm: Math.round(this.bpmValues.reduce((a, b) => a + b, 0) / this.bpmValues.length),
+                    duration: Math.floor((Date.now() - this.startTime) / 1000),
+                    samples: this.bpmValues.length
+                };
+
+                const history = JSON.parse(localStorage.getItem('heartRateHistory') || '[]');
+                history.unshift(recording);
+                if (history.length > 10) history.pop();
+                localStorage.setItem('heartRateHistory', JSON.stringify(history));
+
+                this.displayHistory();
+            }
+
+            displayHistory() {
+                const history = JSON.parse(localStorage.getItem('heartRateHistory') || '[]');
+                const container = document.getElementById('historyList');
+
+                if (history.length === 0) {
+                    container.innerHTML = '<p style="color: #666; text-align: center; padding: 40px 0;">No recordings yet.</p>';
+                    return;
+                }
+
+                container.innerHTML = history.map(r => `
+                    <div style="padding: 15px; background: rgba(255,255,255,0.05); border-radius: 10px; margin-bottom: 10px;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                            <span style="color: #e94560; font-weight: bold;">${r.avgBpm} BPM</span>
+                            <span style="color: #666;">${r.date}</span>
+                        </div>
+                        <div style="color: #aaa; font-size: 0.85rem;">
+                            Duration: ${Math.floor(r.duration / 60)}m ${r.duration % 60}s | Samples: ${r.samples}
+                        </div>
+                    </div>
+                `).join('');
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const detector = new HeartRateDetector();
+            detector.displayHistory();
+        });
+    </script>
+</body>
+</html>
